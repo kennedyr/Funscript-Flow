@@ -373,7 +373,7 @@ def precompute_flow_info(p0, p1, config):
     cut_threshold = config.get("cut_threshold", 7)
 
     flow_start = time.perf_counter()
-    flow = cv2.calcOpticalFlowFarneback(p0, p1, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    flow = cv2.calcOpticalFlowFarneback(p0, p1, None, 0.5, 3, 15, 3, 5, 1.2, 0)  # type: ignore
     flow_seconds = time.perf_counter() - flow_start
 
     center_start = time.perf_counter()
@@ -425,7 +425,7 @@ def precompute_flow_info_opencl(p0, p1, config):
 
     # Compute optical flow on GPU
     flow_gpu = cv2.calcOpticalFlowFarneback(
-        gpu_p0, gpu_p1, None, 0.5, 3, 15, 3, 5, 1.2, 0
+        gpu_p0, gpu_p1, None, 0.5, 3, 15, 3, 5, 1.2, 0 # type: ignore
     )
 
     # Get flow back to CPU
@@ -440,7 +440,7 @@ def precompute_flow_info_opencl(p0, p1, config):
     val_pos = max_val[2]
 
     # Calculate magnitude
-    mag, ang = cv2.cartToPolar(flow[..., 0], flow[..., 1])
+    mag = cv2.magnitude(flow[..., 0], flow[..., 1])
     mean_mag = np.mean(mag)
     is_cut = mean_mag > cut_threshold
 
@@ -461,10 +461,10 @@ def precompute_flow_info_dnn(p0, p1, config):
     cut_threshold = config.get("cut_threshold", 7)
 
     # Use DIS optical flow (faster than Farneback)
-    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
+    dis = cv2.DISOpticalFlow.create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
 
     # Compute flow
-    flow = dis.calc(p0, p1, None)
+    flow = dis.calc(p0, p1, None)  # type: ignore
 
     # Rest is same as CPU version
     if config.get("pov_mode"):
@@ -475,7 +475,7 @@ def precompute_flow_info_dnn(p0, p1, config):
     val_pos = max_val[2]
 
     # Calculate magnitude
-    mag, ang = cv2.cartToPolar(flow[..., 0], flow[..., 1])
+    mag = cv2.magnitude(flow[..., 0], flow[..., 1])
     mean_mag = np.mean(mag)
     is_cut = mean_mag > cut_threshold
 
@@ -493,13 +493,13 @@ def precompute_flow_info_dnn(p0, p1, config):
 
 def precompute_flow_info_gpu(p0, p1, cut_threshold):
     # Upload frames to GPU—time to let your GPU do the heavy lifting!
-    gpu_p0 = cv2.cuda_GpuMat()
-    gpu_p1 = cv2.cuda_GpuMat()
+    gpu_p0 = cv2.cuda.GpuMat()
+    gpu_p1 = cv2.cuda.GpuMat()
     gpu_p0.upload(p0)
     gpu_p1.upload(p1)
 
     # Compute optical flow on the GPU
-    fb = cv2.cuda_FarnebackOpticalFlow.create(0.5, 3, 15, 3, 5, 1.2, 0)
+    fb = cv2.cuda.FarnebackOpticalFlow.create(0.5, 3, 15, 3, 5, 1.2, 0)  # pyright: ignore[reportAttributeAccessIssue]
     flow_gpu = fb.calc(gpu_p0, gpu_p1, None)
 
     # Grab flow back to CPU for any CPU-based ops (like max_divergence)
@@ -509,8 +509,8 @@ def precompute_flow_info_gpu(p0, p1, cut_threshold):
     val_pos = max_val[2]
 
     # Calculate magnitude on GPU (splitting channels)
-    channels = cv2.cuda.split(flow_gpu)
-    mag_gpu = cv2.cuda.magnitude(channels[0], channels[1])
+    channels = cv2.cuda.split(flow_gpu)  # type: ignore
+    mag_gpu = cv2.cuda.magnitude(channels[0], channels[1])  # type: ignore
     mag = mag_gpu.download()
     mean_mag = float(np.mean(mag))
     is_cut = mean_mag > cut_threshold
@@ -668,6 +668,11 @@ def process_video(
         norm_win += 1
     half_norm = norm_win // 2
 
+    detrend_win = int(params["detrend_window"] * effective_fps)
+    if detrend_win % 2 == 0:
+        detrend_win += 1
+    half_detrend = detrend_win // 2
+
     center = None
     final_flow_list = []
 
@@ -677,7 +682,7 @@ def process_video(
     # We'll collect color frames for preview
     # (and grayscale for computing flow).
     final_con_list = []
-
+    chunk_num = 1
     # Threads avoid serializing frame pairs and flow arrays between processes.
     with concurrent.futures.ThreadPoolExecutor(
         max_workers=params["threads"]
@@ -698,18 +703,18 @@ def process_video(
             if fetch_thread and fetch_thread.is_alive():
                 try:
                     frames_gray = prefetch_queue.get(timeout=30.0)
-                except Empty:
-                    log_func(f"WARNING: Prefetch timeout for chunk {chunk_start}")
+                except Exception as e:
+                    log_func(f"WARNING: Prefetch timeout for chunk {chunk_start}: {e}")
 
             if frames_gray is None:
                 frames_gray = fetch_frames_optimized(video_path, chunk, params)
             log_func(
-                f"Chunk {chunk_start}: frame fetching took "
+                f"Chunk {chunk_num}: frame fetching took "
                 f"{time.perf_counter() - fetch_start:.2f}s."
             )
             if not frames_gray:
                 log_func(
-                    f"ERROR: Unable to fetch frames for chunk {chunk_start} - skipping."
+                    f"ERROR: Unable to fetch frames for chunk {chunk_num} - skipping."
                 )
                 continue
 
@@ -742,7 +747,7 @@ def process_video(
                 thread_pool.map(precompute_wrapper, pairs, repeat(params))
             )
             log_func(
-                f"Chunk {chunk_start}: precompute thread map took "
+                f"Chunk {chunk_num}: precompute thread map took "
                 f"{time.perf_counter() - precompute_start:.2f}s."
             )
             stage_timings = {
@@ -750,7 +755,7 @@ def process_video(
                 for stage in ("farneback", "center", "cut_detection")
             }
             log_func(
-                f"Chunk {chunk_start}: precompute summed worker time "
+                f"Chunk {chunk_num}: precompute summed worker time "
                 f"(Farneback {stage_timings['farneback']:.2f}s, "
                 f"center/divergence {stage_timings['center']:.2f}s, "
                 f"cut detection {stage_timings['cut_detection']:.2f}s; "
@@ -782,13 +787,15 @@ def process_video(
                 final_centers.append(center)
 
                 if info["cut"]:
-                    if j >= half_norm:
-                        window = [
+                    if j >= half_detrend:
+                        cut_window = [
                             info["mean_mag"]
-                            for info in precomputed[j - half_norm : j + half_norm + 1]
+                            for info in precomputed[
+                                j - half_detrend : j + half_detrend + 1
+                            ]
                         ]
-                        window_max = max(window)
-                        is_local_max = info["mean_mag"] >= window_max
+                        cut_window_max = max(cut_window)
+                        is_local_max = info["mean_mag"] >= cut_window_max
                         print(f"Index {j} (val={info['mean_mag']} cut={is_local_max})")
                         final_cuts.append(is_local_max)
                     else:
@@ -826,7 +833,7 @@ def process_video(
             radial_start = time.perf_counter()
             dot_vals = list(thread_pool.map(radial_motion_wrapper, dot_args))
             log_func(
-                f"Chunk {chunk_start}: radial-motion thread map took "
+                f"Chunk {chunk_num}: radial-motion thread map took "
                 f"{time.perf_counter() - radial_start:.2f}s."
             )
 
@@ -848,6 +855,8 @@ def process_video(
             if progress_callback:
                 prog = min(100, int(100 * (chunk_start + len(chunk)) / len(indices)))
                 progress_callback(prog)
+
+            chunk_num = chunk_num + 1
 
     # Clean up prefetch thread if still running
     if fetch_thread and fetch_thread.is_alive():
@@ -887,7 +896,6 @@ def process_video(
     ]
 
     # --- Detrending & Normalization ---
-    detrend_win = int(params["detrend_window"] * effective_fps)
     disc_threshold = (
         1000  # float(params.get("discontinuity_threshold", 0.1))  # tweak as needed
     )
@@ -907,15 +915,15 @@ def process_video(
         seg_end = segment_boundaries[i + 1]
         seg_length = seg_end - seg_start
 
+        segment = cum_flow[seg_start:seg_end]
         # Just subtract the average  segments with too few points to converge with polypit
         if seg_length < 5:
-            detrended_data[seg_start:seg_end] = cum_flow[seg_start:seg_end] - np.mean(
+            detrended_data[seg_start:seg_end] = np.array(segment) - np.mean(
                 cum_flow[seg_start:seg_end]
             )
             continue
         if seg_length <= detrend_win:
             # If segment is too short, process it in one go
-            segment = cum_flow[seg_start:seg_end]
             x = np.arange(len(segment))
             trend = np.polyfit(x, segment, 1)
             detrended_segment = segment - np.polyval(trend, x)
@@ -985,6 +993,11 @@ def process_video(
     for ki in key_indices:
         try:
             timestamp_ms = int(((time_stamps[ki]) / fps) * 1000)
+            if ki > 0:
+                prev_timestamp_ms = int(((time_stamps[ki - 1]) / fps) * 1000)
+                if timestamp_ms - prev_timestamp_ms < 60:
+                    log_func(f"ignoring too close action at {timestamp_ms}")
+                    continue  # Skip too close timestamps
             pos = round(norm_rolling[ki])
             actions.append({"at": timestamp_ms, "pos": 100 - pos})
         except Exception as e:
@@ -1006,7 +1019,7 @@ def process_video(
             timestamp_s = timestamp_ms / 1000.0
             bookmarks.append(
                 {
-                    "name": "",
+                    "name": "cut",
                     "time": datetime.fromtimestamp(timestamp_s, tz=UTC).strftime(
                         "%H:%M:%S.%f"
                     )[:-3],

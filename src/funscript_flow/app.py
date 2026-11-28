@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QStyle,
+    QStyleOptionSlider,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
@@ -152,7 +153,7 @@ class MotionIndicatorWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Motion Indicator")
-        self.setWindowFlags(Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setWindowFlags(Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.resize(50, 300)
 
         # Make window resizable
@@ -171,7 +172,7 @@ class MotionIndicatorWindow(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         # Fill background
         painter.fillRect(self.rect(), QColor(0, 0, 0))
@@ -354,7 +355,9 @@ class App(QMainWindow):
         # Video player
         self.video_widget = QVideoWidget()
         self.video_widget.setMinimumHeight(300)
-        self.video_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.video_widget.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self.video_widget.setAcceptDrops(
             False
         )  # Allow drag events to bubble up to parent
@@ -379,7 +382,7 @@ class App(QMainWindow):
         self.btn_play_pause.setFixedWidth(60)  # Fixed width to prevent resizing
         controls_layout.addWidget(self.btn_play_pause)
 
-        self.position_slider = QSlider(Qt.Horizontal)
+        self.position_slider = QSlider(Qt.Orientation.Horizontal)
         self.position_slider.setMinimum(0)
         self.position_slider.setMaximum(1000)  # Higher resolution for smoother seeking
         self.position_slider.sliderMoved.connect(self.set_position)
@@ -398,7 +401,7 @@ class App(QMainWindow):
         volume_label = QLabel("Volume:")
         controls_layout.addWidget(volume_label)
 
-        self.volume_slider = QSlider(Qt.Horizontal)
+        self.volume_slider = QSlider(Qt.Orientation.Horizontal)
         self.volume_slider.setMinimum(0)
         self.volume_slider.setMaximum(100)
         self.volume_slider.setValue(50)  # Default to 50% volume
@@ -588,7 +591,7 @@ class App(QMainWindow):
         dialog.setWindowTitle("Readme")
         dialog.setModal(False)
         dialog.resize(600, 400)
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         layout = QVBoxLayout(dialog)
         text_edit = QTextEdit()
@@ -666,7 +669,7 @@ class App(QMainWindow):
 
     def toggle_play_pause(self):
         """Toggle between play and pause states."""
-        if self.media_player.playbackState() == QMediaPlayer.PlayingState:
+        if self.media_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.media_player.pause()
         else:
             self.media_player.play()
@@ -722,7 +725,7 @@ class App(QMainWindow):
 
     def on_playback_state_changed(self, state):
         """Handle playback state changes."""
-        if state == QMediaPlayer.PlayingState:
+        if state == QMediaPlayer.PlaybackState.PlayingState:
             self.btn_play_pause.setText("Pause")
         else:
             self.btn_play_pause.setText("Play")
@@ -906,17 +909,21 @@ class App(QMainWindow):
             message_box.setText(
                 f"{STRINGS['processing_completed_with_errors']}\nCompleted in {time_str}"
             )
-            message_box.setStandardButtons(QMessageBox.NoButton)
+            message_box.setStandardButtons(QMessageBox.StandardButton.NoButton)
 
             # Add custom buttons
-            log_button = message_box.addButton("View Log", QMessageBox.ActionRole)
+            log_button = message_box.addButton(
+                "View Log", QMessageBox.ButtonRole.ActionRole
+            )
 
             if generated_files:
                 preview_button = message_box.addButton(
-                    "Open in Preview", QMessageBox.ActionRole
+                    "Open in Preview", QMessageBox.ButtonRole.ActionRole
                 )
 
-            close_button = message_box.addButton("Close", QMessageBox.RejectRole)
+            close_button = message_box.addButton(
+                "Close", QMessageBox.ButtonRole.RejectRole
+            )
             message_box.setDefaultButton(close_button)
 
             clicked_button = message_box.clickedButton()
@@ -932,17 +939,21 @@ class App(QMainWindow):
             message_box = QMessageBox(self)
             message_box.setWindowTitle("Run Finished")
             message_box.setText(f"Batch processing complete.\nCompleted in {time_str}")
-            message_box.setStandardButtons(QMessageBox.NoButton)
+            message_box.setStandardButtons(QMessageBox.StandardButton.NoButton)
 
             # Add custom buttons
-            log_button = message_box.addButton("View Log", QMessageBox.ActionRole)
+            log_button = message_box.addButton(
+                "View Log", QMessageBox.ButtonRole.ActionRole
+            )
 
             if generated_files:
                 preview_button = message_box.addButton(
-                    "Open in Preview", QMessageBox.ActionRole
+                    "Open in Preview", QMessageBox.ButtonRole.ActionRole
                 )
 
-            close_button = message_box.addButton("Close", QMessageBox.RejectRole)
+            close_button = message_box.addButton(
+                "Close", QMessageBox.ButtonRole.RejectRole
+            )
             message_box.setDefaultButton(close_button)
 
             clicked_button = message_box.clickedButton()
@@ -1232,18 +1243,20 @@ class FunScriptVisualizer(QWidget):
         style = slider.style()
 
         # Create style option for the slider
-        from PySide6.QtWidgets import QStyleOptionSlider
 
         option = QStyleOptionSlider()
         option.initFrom(slider)
-        option.minimum = slider.minimum()
-        option.maximum = slider.maximum()
-        option.sliderPosition = slider.value()
-        option.orientation = slider.orientation()
+        option.minimum = slider.minimum() # pyright: ignore[reportAttributeAccessIssue]
+        option.maximum = slider.maximum() # pyright: ignore[reportAttributeAccessIssue]
+        option.sliderPosition = slider.value() # pyright: ignore[reportAttributeAccessIssue]
+        option.orientation = slider.orientation() # pyright: ignore[reportAttributeAccessIssue]
 
         # Get the groove rectangle
         groove_rect = style.subControlRect(
-            QStyle.CC_Slider, option, QStyle.SC_SliderGroove, slider
+            QStyle.ComplexControl.CC_Slider,
+            option,
+            QStyle.SubControl.SC_SliderGroove,
+            slider,
         )
 
         # Calculate margins from widget edge to groove
@@ -1288,14 +1301,16 @@ class FunScriptVisualizer(QWidget):
         self.update_slider_geometry()
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         # Fill background
         painter.fillRect(self.rect(), self.background_color)
 
         if not self.actions or self.duration_ms == 0:
             painter.setPen(QPen(QColor(100, 100, 100)))
-            painter.drawText(self.rect(), Qt.AlignCenter, "No FunScript data loaded")
+            painter.drawText(
+                self.rect(), Qt.AlignmentFlag.AlignCenter, "No FunScript data loaded"
+            )
             return
 
         # Draw grid lines
@@ -1375,7 +1390,7 @@ class FunScriptVisualizer(QWidget):
 
     def mousePressEvent(self, event):
         """Handle mouse press events."""
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self.mouse_pressed = True
             self.last_mouse_x = event.position().x()
             self.dragging = False
@@ -1396,7 +1411,7 @@ class FunScriptVisualizer(QWidget):
 
     def mouseReleaseEvent(self, event):
         """Handle mouse release events."""
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             if self.mouse_pressed and not self.dragging:
                 # Single click - seek to position
                 time_ms = self.x_to_time(event.position().x())
