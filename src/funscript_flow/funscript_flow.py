@@ -419,6 +419,7 @@ def precompute_flow_info_opencl(p0, p1, config):
     """OpenCL-accelerated optical flow computation using UMat."""
     cut_threshold = config.get("cut_threshold", 7)
 
+    flow_start = time.perf_counter()
     # Convert to UMat for GPU processing
     gpu_p0 = cv2.UMat(p0)
     gpu_p1 = cv2.UMat(p1)
@@ -430,19 +431,24 @@ def precompute_flow_info_opencl(p0, p1, config):
 
     # Get flow back to CPU
     flow = flow_gpu.get()
+    flow_seconds = time.perf_counter() - flow_start
 
     # Compute divergence on CPU (could be optimized further)
+    center_start = time.perf_counter()
     if config.get("pov_mode"):
         max_val = (p0.shape[1] // 2, p0.shape[0] - 1, 0)
     else:
         max_val = max_divergence(flow)
     pos_center = max_val[0:2]
     val_pos = max_val[2]
+    center_seconds = time.perf_counter() - center_start
 
     # Calculate magnitude
+    cut_start = time.perf_counter()
     mag = cv2.magnitude(flow[..., 0], flow[..., 1])
     mean_mag = np.mean(mag)
     is_cut = mean_mag > cut_threshold
+    cut_seconds = time.perf_counter() - cut_start
 
     return {
         "flow": flow,
@@ -453,6 +459,11 @@ def precompute_flow_info_opencl(p0, p1, config):
         "cut": is_cut,
         "cut_center": pos_center[0],
         "mean_mag": mean_mag,
+        "timings": {
+            "farneback": flow_seconds,
+            "center": center_seconds,
+            "cut_detection": cut_seconds,
+        },
     }
 
 
@@ -460,24 +471,30 @@ def precompute_flow_info_dnn(p0, p1, config):
     """DNN-accelerated optical flow using DisFlow algorithm."""
     cut_threshold = config.get("cut_threshold", 7)
 
+    flow_start = time.perf_counter()
     # Use DIS optical flow (faster than Farneback)
     dis = cv2.DISOpticalFlow.create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
 
     # Compute flow
     flow = dis.calc(p0, p1, None)  # type: ignore
+    flow_seconds = time.perf_counter() - flow_start
 
     # Rest is same as CPU version
+    center_start = time.perf_counter()
     if config.get("pov_mode"):
         max_val = (p0.shape[1] // 2, p0.shape[0] - 1, 0)
     else:
         max_val = max_divergence(flow)
     pos_center = max_val[0:2]
     val_pos = max_val[2]
+    center_seconds = time.perf_counter() - center_start
 
     # Calculate magnitude
+    cut_start = time.perf_counter()
     mag = cv2.magnitude(flow[..., 0], flow[..., 1])
     mean_mag = np.mean(mag)
     is_cut = mean_mag > cut_threshold
+    cut_seconds = time.perf_counter() - cut_start
 
     return {
         "flow": flow,
@@ -488,11 +505,17 @@ def precompute_flow_info_dnn(p0, p1, config):
         "cut": is_cut,
         "cut_center": pos_center[0],
         "mean_mag": mean_mag,
+        "timings": {
+            "farneback": flow_seconds,
+            "center": center_seconds,
+            "cut_detection": cut_seconds,
+        },
     }
 
 
 def precompute_flow_info_gpu(p0, p1, cut_threshold):
     # Upload frames to GPU—time to let your GPU do the heavy lifting!
+    flow_start = time.perf_counter()
     gpu_p0 = cv2.cuda.GpuMat()
     gpu_p1 = cv2.cuda.GpuMat()
     gpu_p0.upload(p0)
@@ -504,16 +527,21 @@ def precompute_flow_info_gpu(p0, p1, cut_threshold):
 
     # Grab flow back to CPU for any CPU-based ops (like max_divergence)
     flow = flow_gpu.download()
+    flow_seconds = time.perf_counter() - flow_start
+    center_start = time.perf_counter()
     max_val = max_divergence(flow)
     pos_center = max_val[:2]
     val_pos = max_val[2]
+    center_seconds = time.perf_counter() - center_start
 
     # Calculate magnitude on GPU (splitting channels)
+    cut_start = time.perf_counter()
     channels = cv2.cuda.split(flow_gpu)  # type: ignore
     mag_gpu = cv2.cuda.magnitude(channels[0], channels[1])  # type: ignore
     mag = mag_gpu.download()
     mean_mag = float(np.mean(mag))
     is_cut = mean_mag > cut_threshold
+    cut_seconds = time.perf_counter() - cut_start
 
     cut_center = pos_center[0]
 
@@ -526,6 +554,11 @@ def precompute_flow_info_gpu(p0, p1, cut_threshold):
         "cut": is_cut,
         "cut_center": cut_center,
         "mean_mag": mean_mag,
+        "timings": {
+            "farneback": flow_seconds,
+            "center": center_seconds,
+            "cut_detection": cut_seconds,
+        },
     }
 
 
@@ -993,8 +1026,8 @@ def process_video(
     for ki in key_indices:
         try:
             timestamp_ms = int(((time_stamps[ki]) / fps) * 1000)
-            if ki > 0:
-                prev_timestamp_ms = int(((time_stamps[ki - 1]) / fps) * 1000)
+            if len(actions) > 0:
+                prev_timestamp_ms = actions[-1]["at"]
                 if timestamp_ms - prev_timestamp_ms < 60:
                     log_func(f"ignoring too close action at {timestamp_ms}")
                     continue  # Skip too close timestamps
