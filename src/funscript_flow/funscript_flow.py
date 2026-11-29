@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 import concurrent.futures
 import gc
 import json
@@ -426,7 +424,16 @@ def precompute_flow_info_opencl(p0, p1, config):
 
     # Compute optical flow on GPU
     flow_gpu = cv2.calcOpticalFlowFarneback(
-        gpu_p0, gpu_p1, None, 0.5, 3, 15, 3, 5, 1.2, 0 # type: ignore
+        gpu_p0,
+        gpu_p1,
+        None,  # type: ignore
+        0.5,
+        3,
+        15,
+        3,
+        5,
+        1.2,
+        0,
     )
 
     # Get flow back to CPU
@@ -688,7 +695,8 @@ def process_video(
         log_func(f"ERROR: Unable to read video properties: {e}")
         return True
 
-    step = max(1, math.ceil(fps / 30.0))
+    # step = max(1, math.ceil(fps / 30.0))
+    step = max(1, math.ceil(fps / 15.0))
     effective_fps = fps / step
     indices = list(range(0, total_frames, step))
     log_func(
@@ -696,6 +704,7 @@ def process_video(
     )
     log_func(f"Using backend: {params.get('backend', 'CPU')}")
     bracket_size = int(params.get("batch_size", 3000.0))
+
     norm_win = int(params["norm_window"] * effective_fps)
     if norm_win % 2 == 0:
         norm_win += 1
@@ -761,7 +770,8 @@ def process_video(
                     try:
                         frames = fetch_frames_optimized(path, chunk_data, params_data)
                         queue.put(frames)
-                    except Exception:
+                    except Exception as e:
+                        log_func(f"WARNING: Prefetch failed: {e}")
                         queue.put([])  # Put empty list on error
 
                 fetch_thread = threading.Thread(
@@ -820,11 +830,11 @@ def process_video(
                 final_centers.append(center)
 
                 if info["cut"]:
-                    if j >= half_detrend:
+                    if j >= detrend_win:
                         cut_window = [
                             info["mean_mag"]
                             for info in precomputed[
-                                j - half_detrend : j + half_detrend + 1
+                                j - detrend_win : j + detrend_win + 1
                             ]
                         ]
                         cut_window_max = max(cut_window)
@@ -873,7 +883,14 @@ def process_video(
             for j, dot_val in enumerate(dot_vals):
                 # flow_val = dot_val * signs[j]
                 is_cut = final_cuts[j]
-                final_flow_list.append((dot_val, is_cut, frame_indices[j]))
+                try:
+                    final_flow_list.append((dot_val, is_cut, frame_indices[j]))
+                except Exception as e:
+                    log_func(f"Error occurred while appending to final_flow_list: {e}")
+                    log_func(
+                        f"frame_indices: {len(frame_indices)}, j: {j}, dot_vals: {len(dot_vals)}"
+                    )
+                    continue
 
                 # More frequent progress updates within chunk processing
                 if progress_callback and j % 24 == 0:  # Update every 24 frames
@@ -941,8 +958,6 @@ def process_video(
     # Break data into continuous segments
     segment_boundaries = [0] + list(disc_indices) + [len(cum_flow)]
 
-    overlap = detrend_win // 2
-
     for i in range(len(segment_boundaries) - 1):
         seg_start = segment_boundaries[i]
         seg_end = segment_boundaries[i + 1]
@@ -965,7 +980,7 @@ def process_video(
             weight_sum[seg_start:seg_end] += weights
         else:
             # Process long segments in overlapping windows
-            for start in range(seg_start, seg_end - overlap, overlap):
+            for start in range(seg_start, seg_end - half_detrend, half_detrend):
                 end = min(start + detrend_win, seg_end)
                 segment = cum_flow[start:end]
                 x = np.arange(len(segment))
