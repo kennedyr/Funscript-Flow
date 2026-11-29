@@ -20,8 +20,8 @@ def main() -> None:
     parser.add_argument(
         "--detrend_window",
         type=float,
-        default=2.0,
-        help="Detrend window in seconds (default: 2.0)",
+        default=1.5,
+        help="Detrend window in seconds (default: 1.5)",
     )
     parser.add_argument(
         "--norm_window",
@@ -41,7 +41,7 @@ def main() -> None:
     parser.add_argument(
         "--vr_mode",
         action="store_true",
-        help="Enable VR Mode (if not set, non‑VR mode is used)",
+        help="Enable VR Mode (if not set, non-VR mode is used)",
     )
     parser.add_argument(
         "--pov_mode",
@@ -49,9 +49,9 @@ def main() -> None:
         help="Enable POV Mode (improves stability for POV videos)",
     )
     parser.add_argument(
-        "--balance_global",
-        action="store_true",
-        help="Balance Global Motion (cancel out camera motion)",
+        "--disable_balance_global",
+        action="store_false",
+        help="Disable Balance Global Motion (cancels out camera motion)",
     )
     parser.add_argument(
         "--disable_keyframe_reduction",
@@ -73,7 +73,7 @@ def main() -> None:
         "overwrite": args.overwrite,
         "vr_mode": args.vr_mode,
         "pov_mode": args.pov_mode,
-        "balance_global": args.balance_global,
+        "balance_global": not args.disable_balance_global,
         "keyframe_reduction": not args.disable_keyframe_reduction,
         "backend": args.backend,
         "cut_threshold": 7,
