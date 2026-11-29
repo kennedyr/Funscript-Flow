@@ -280,6 +280,7 @@ class App(QMainWindow):
 
         self.chk_balance_global = QCheckBox("Balance Global Motion")
         ToolTip(self.chk_balance_global, STRINGS["balance_global_tooltip"])
+        self.chk_balance_global.setChecked(True)
         mode_layout.addWidget(self.chk_balance_global)
 
         mode_layout.addStretch()
@@ -503,7 +504,7 @@ class App(QMainWindow):
         )
         layout.addRow(STRINGS["detrend_window"], self.params["detrend_window"])
 
-        self.params["norm_window"] = QLineEdit("4")
+        self.params["norm_window"] = QLineEdit("3")
         ToolTip(
             self.params["norm_window"],
             "Time window to calibrate motion range (seconds). Shorter values amplify motion, but also cause artifacts in long thrusts.",
